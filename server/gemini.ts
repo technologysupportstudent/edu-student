@@ -53,8 +53,16 @@ async function runWithModelFallback<T>(
         if (!isRateLimitOrTransientError(err)) {
           throw err;
         }
+        const status =
+          typeof err === 'object' && err !== null && 'status' in err
+            ? (err as { status?: unknown }).status
+            : undefined;
+        // Move immediately to the next fallback model on explicit 429 quota errors
+        if (status === 429) {
+          break;
+        }
         if (attempt < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, 650 * attempt));
+          await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
         }
       }
     }
@@ -86,22 +94,26 @@ export async function* streamChatReply(
         ? [{ googleSearch: {} }]
         : undefined;
 
+  const toolVariants: Array<typeof toolsConfig> = toolsConfig ? [toolsConfig, undefined] : [undefined];
+
   let yieldedAny = false;
   let accumulatedText = '';
   let latestChunks: GroundingChunkLike[] | undefined;
   let blockReason: string | undefined;
   let lastStreamError: unknown;
+  let resolvedToolsConfig: typeof toolsConfig = undefined;
 
-  for (let mIdx = 0; mIdx < MODEL_CANDIDATES.length; mIdx++) {
-    const model = MODEL_CANDIDATES[mIdx];
-    for (let attempt = 1; attempt <= 2; attempt++) {
+  for (const activeTools of toolVariants) {
+    lastStreamError = undefined;
+    for (let mIdx = 0; mIdx < MODEL_CANDIDATES.length; mIdx++) {
+      const model = MODEL_CANDIDATES[mIdx];
       try {
         const stream = await ai.models.generateContentStream({
           model,
           contents,
           config: {
             systemInstruction,
-            ...(toolsConfig ? { tools: toolsConfig } : {}),
+            ...(activeTools ? { tools: activeTools } : {}),
           },
         });
 
@@ -124,14 +136,15 @@ export async function* streamChatReply(
           }
         }
         lastStreamError = undefined;
+        resolvedToolsConfig = activeTools;
         break;
       } catch (err) {
         lastStreamError = err;
-        if (yieldedAny || !isRateLimitOrTransientError(err)) {
+        if (yieldedAny) {
           throw err;
         }
-        if (attempt < 2) {
-          await new Promise((resolve) => setTimeout(resolve, 650));
+        if (!isRateLimitOrTransientError(err) && !activeTools) {
+          throw err;
         }
       }
     }
@@ -162,7 +175,7 @@ export async function* streamChatReply(
         contents,
         config: {
           systemInstruction,
-          ...(toolsConfig ? { tools: toolsConfig } : {}),
+          ...(resolvedToolsConfig ? { tools: resolvedToolsConfig } : {}),
         },
       })
     );

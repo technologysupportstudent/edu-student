@@ -119,15 +119,29 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return;
     }
 
-    const output = await runToolPrompt({
-      slug,
-      name,
-      description,
-      input,
-      attachments: body.attachments,
-      lang,
-    });
-    sendJson(res, 200, { output, engine: 'gemini', model: 'gemini-4-hydrogen' });
+    try {
+      const output = await runToolPrompt({
+        slug,
+        name,
+        description,
+        input,
+        attachments: body.attachments,
+        lang,
+      });
+      sendJson(res, 200, { output, engine: 'gemini', model: 'gemini-4-hydrogen' });
+    } catch (geminiErr) {
+      if (openAiReady && !preferOpenAi && !hasPdf) {
+        const output = await runOpenAiPrompt({
+          input,
+          attachments: body.attachments,
+          systemInstruction: getToolSystemInstruction(slug, name, description, lang),
+          model: 'gpt-4o',
+        });
+        sendJson(res, 200, { output, engine: 'openai', model: 'gpt-4o', fallbackFrom: 'gemini' });
+        return;
+      }
+      throw geminiErr;
+    }
   } catch (err) {
     const mapped = mapGeminiError(err);
     if (!res.headersSent) {

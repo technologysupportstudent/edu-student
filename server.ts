@@ -155,18 +155,43 @@ async function startServer() {
       }
 
       let geminiMetaSent = false;
-      for await (const chunk of streamChatReply(messages, lang, safeToolContext)) {
-        if (!geminiMetaSent) {
-          res.write(
-            `data: ${JSON.stringify({
-              engine: 'gemini',
-              model: 'gemini-4-hydrogen',
-              ...(tryOpenAiFirst ? { fallbackFrom: 'openai' } : {}),
-            })}\n\n`
-          );
-          geminiMetaSent = true;
+      try {
+        for await (const chunk of streamChatReply(messages, lang, safeToolContext)) {
+          if (!geminiMetaSent) {
+            res.write(
+              `data: ${JSON.stringify({
+                engine: 'gemini',
+                model: 'gemini-4-hydrogen',
+                ...(tryOpenAiFirst ? { fallbackFrom: 'openai' } : {}),
+              })}\n\n`
+            );
+            geminiMetaSent = true;
+          }
+          res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
         }
-        res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+      } catch (geminiErr) {
+        if (!geminiMetaSent && openAiReady && !tryOpenAiFirst && !hasPdf) {
+          let fallbackOpenAiYielded = false;
+          for await (const chunk of streamOpenAiChat({
+            messages,
+            systemInstruction,
+            model: 'gpt-4o',
+          })) {
+            if (!fallbackOpenAiYielded) {
+              res.write(
+                `data: ${JSON.stringify({
+                  engine: 'openai',
+                  model: 'gpt-4o',
+                  fallbackFrom: 'gemini',
+                })}\n\n`
+              );
+              fallbackOpenAiYielded = true;
+            }
+            res.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+          }
+        } else {
+          throw geminiErr;
+        }
       }
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
@@ -233,15 +258,29 @@ async function startServer() {
         return;
       }
 
-      const output = await runToolPrompt({
-        slug: safeSlug,
-        name: safeName,
-        description: safeDesc,
-        input: safeInput,
-        attachments,
-        lang: safeLang,
-      });
-      res.json({ output, engine: 'gemini', model: 'gemini-4-hydrogen' });
+      try {
+        const output = await runToolPrompt({
+          slug: safeSlug,
+          name: safeName,
+          description: safeDesc,
+          input: safeInput,
+          attachments,
+          lang: safeLang,
+        });
+        res.json({ output, engine: 'gemini', model: 'gemini-4-hydrogen' });
+      } catch (geminiErr) {
+        if (openAiReady && !preferOpenAi && !hasPdf) {
+          const output = await runOpenAiPrompt({
+            input: safeInput,
+            attachments,
+            systemInstruction: getToolSystemInstruction(safeSlug, safeName, safeDesc, safeLang),
+            model: 'gpt-4o',
+          });
+          res.json({ output, engine: 'openai', model: 'gpt-4o', fallbackFrom: 'gemini' });
+          return;
+        }
+        throw geminiErr;
+      }
     } catch (err) {
       const mapped = mapGeminiError(err);
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
