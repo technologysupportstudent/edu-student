@@ -20,6 +20,7 @@ import {
   Undo2,
   UserCheck,
 } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useLang } from '@/context/LanguageContext';
 import {
   ATTIRE_PRESETS,
@@ -53,7 +54,15 @@ type ToolMode = 'move' | 'erase' | 'restore';
 
 export default function PhotoStudioPage() {
   const { lang, t } = useLang();
+  const location = useLocation();
+  const navigate = useNavigate();
   const isKm = lang === 'km';
+  const navigationState = location.state as {
+    returnToCv?: unknown;
+    sourcePhoto?: unknown;
+  } | null;
+  const [returnToCv] = useState(navigationState?.returnToCv === true);
+  const [hasCvPhotoInput] = useState(typeof navigationState?.sourcePhoto === 'string');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const outfitInputRef = useRef<HTMLInputElement>(null);
@@ -154,13 +163,26 @@ export default function PhotoStudioPage() {
     img.src = url;
   }, [isKm]);
 
+  const cvPhotoInputRef = useRef(
+    typeof navigationState?.sourcePhoto === 'string' ? navigationState.sourcePhoto : null
+  );
+
+  useEffect(() => {
+    const sourcePhoto = cvPhotoInputRef.current;
+    if (!sourcePhoto) return;
+
+    cvPhotoInputRef.current = null;
+    loadImageUrl(sourcePhoto, 'cv-photo');
+    navigate(location.pathname, { replace: true, state: null });
+  }, [loadImageUrl, location.pathname, navigate]);
+
   // Load crisp demo portrait automatically if none loaded so studio is immediately interactive
   useEffect(() => {
-    if (!sourceImg) {
+    if (!sourceImg && !hasCvPhotoInput) {
       const demoUrl = createDemoPortraitDataUrl();
       if (demoUrl) loadImageUrl(demoUrl, 'sample-student');
     }
-  }, [sourceImg, loadImageUrl]);
+  }, [sourceImg, loadImageUrl, hasCvPhotoInput]);
 
   const selectedTemplate: OutfitTemplate | undefined = useMemo(
     () => PHOTO_OUTFIT_TEMPLATES.find((o) => o.id === selectedTemplateId),
@@ -621,6 +643,18 @@ export default function PhotoStudioPage() {
     link.click();
   };
 
+  const usePhotoInCv = () => {
+    const out = document.createElement('canvas');
+    out.width = activePreset.widthPx;
+    out.height = activePreset.heightPx;
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    renderComposition(ctx, out.width, out.height, false);
+    navigate('/cv-builder', {
+      state: { cvPhotoDataUrl: out.toDataURL('image/jpeg', 0.96) },
+    });
+  };
+
   const exportPrintSheet = () => {
     const single = document.createElement('canvas');
     single.width = activePreset.widthPx;
@@ -851,6 +885,16 @@ export default function PhotoStudioPage() {
                   <Printer className="w-4 h-4 text-brand-500" />
                   {t('photo.downloadSheet')} ({sheetPreviewCount})
                 </button>
+                {returnToCv && (
+                  <button
+                    type="button"
+                    onClick={usePhotoInCv}
+                    className="btn-primary text-xs sm:text-sm !py-2.5 sm:col-span-3"
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    {isKm ? 'ប្រើរូបថតនេះក្នុង CV' : 'Use this photo in my CV'}
+                  </button>
+                )}
               </div>
             </div>
           </div>

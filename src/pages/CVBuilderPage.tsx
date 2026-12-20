@@ -19,7 +19,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useLang } from '@/context/LanguageContext';
 import './CVBuilderPage.css';
 
@@ -147,9 +147,11 @@ const copy = {
     photoHint: 'JPG, PNG, or WebP · up to 5 MB',
     photoAdd: 'Upload photo',
     photoChange: 'Change photo',
+    photoStudio: 'Create a 4×6 photo in AI Studio',
     photoRemove: 'Remove',
     photoErrorType: 'Choose a JPG, PNG, or WebP image.',
     photoErrorSize: 'Photo must be 5 MB or smaller.',
+    photoErrorRead: 'Could not read this photo. Please try another image.',
     name: 'Full name',
     title: 'Professional title',
     email: 'Email address',
@@ -227,9 +229,11 @@ const copy = {
     photoHint: 'JPG, PNG ឬ WebP · មិនលើស 5 MB',
     photoAdd: 'បញ្ចូលរូបថត',
     photoChange: 'ប្តូររូបថត',
+    photoStudio: 'បង្កើតរូបថត 4×6 នៅ AI Studio',
     photoRemove: 'លុប',
     photoErrorType: 'សូមជ្រើសរើសរូបភាព JPG, PNG ឬ WebP។',
     photoErrorSize: 'រូបថតត្រូវមានទំហំមិនលើស 5 MB។',
+    photoErrorRead: 'មិនអាចអានរូបថតនេះបានទេ។ សូមសាកល្បងរូបភាពផ្សេង។',
     name: 'ឈ្មោះពេញ',
     title: 'មុខតំណែងវិជ្ជាជីវៈ',
     email: 'អាសយដ្ឋានអ៊ីមែល',
@@ -379,11 +383,13 @@ function ResumeSection({
 
 export default function CVBuilderPage() {
   const { lang, toggleLang } = useLang();
+  const location = useLocation();
+  const navigate = useNavigate();
   const isKm = lang === 'km';
   const t = isKm ? copy.km : copy.en;
   const [data, setData] = useState(initialData);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [photoError, setPhotoError] = useState<'type' | 'size' | null>(null);
+  const [photoError, setPhotoError] = useState<'type' | 'size' | 'read' | null>(null);
   const [template, setTemplate] = useState<Template>('modern');
   const [accent, setAccent] = useState(palette[0].value);
   const [zoom, setZoom] = useState(1);
@@ -392,9 +398,18 @@ export default function CVBuilderPage() {
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!photoUrl) return;
+    if (!photoUrl?.startsWith('blob:')) return;
     return () => URL.revokeObjectURL(photoUrl);
   }, [photoUrl]);
+
+  useEffect(() => {
+    const state = location.state as { cvPhotoDataUrl?: unknown } | null;
+    if (typeof state?.cvPhotoDataUrl !== 'string') return;
+
+    setPhotoUrl(state.cvPhotoDataUrl);
+    setPhotoError(null);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     const previewArea = previewAreaRef.current;
@@ -481,7 +496,16 @@ export default function CVBuilderPage() {
     }
 
     setPhotoError(null);
-    setPhotoUrl(URL.createObjectURL(file));
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPhotoUrl(reader.result);
+        return;
+      }
+      setPhotoError('read');
+    };
+    reader.onerror = () => setPhotoError('read');
+    reader.readAsDataURL(file);
   }
 
   function handleDownload() {
@@ -581,9 +605,21 @@ export default function CVBuilderPage() {
                       )}
                     </div>
                   </div>
+                  <Link
+                    className="cv-photo-studio-link"
+                    to="/photo-studio"
+                    state={{ returnToCv: true, sourcePhoto: photoUrl }}
+                  >
+                    <Sparkles size={14} />
+                    {t.photoStudio}
+                  </Link>
                   {photoError && (
                     <p className="cv-photo-error" role="alert">
-                      {photoError === 'type' ? t.photoErrorType : t.photoErrorSize}
+                      {photoError === 'type'
+                        ? t.photoErrorType
+                        : photoError === 'size'
+                          ? t.photoErrorSize
+                          : t.photoErrorRead}
                     </p>
                   )}
                 </div>

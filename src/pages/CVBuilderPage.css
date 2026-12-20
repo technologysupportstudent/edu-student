@@ -346,6 +346,24 @@
   line-height: 1.5;
 }
 
+.cv-photo-studio-link {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--cv-accent);
+  font-size: 10px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.cv-photo-studio-link:hover {
+  color: color-mix(in srgb, var(--cv-accent) 78%, #172033);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .cv-field {
   display: flex;
   min-width: 0;
