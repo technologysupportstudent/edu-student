@@ -106,7 +106,7 @@ ON CONFLICT (section, key) DO NOTHING;
 INSERT INTO site_content (section, key, value_en, value_km) VALUES
 ('contact', 'title', 'Get in touch', 'ទាក់ទងមកយើង'),
 ('contact', 'desc', 'Have questions? We''d love to hear from you.', 'មានសំណួរ? យើងចង់ឮពីអ្នក។'),
-('contact', 'email', 'Khouvchvea123@gmail.com', 'Khouvchvea123@gmail.com'),
+('contact', 'email', 'Edusupport@gmail.com', 'Edusupport@gmail.com'),
 ('contact', 'phone', '+855 97 8114 331', '+855 97 8114 331'),
 ('contact', 'address', 'Phnom Penh, Cambodia', 'ភ្នំពេញ ប្រទេសកម្ពុជា')
 ON CONFLICT (section, key) DO NOTHING;

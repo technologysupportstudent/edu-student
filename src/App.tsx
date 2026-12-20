@@ -25,6 +25,7 @@ import PricingPage from '@/pages/PricingPage';
 import AuthPage from '@/pages/AuthPage';
 import DashboardPage from '@/pages/DashboardPage';
 import AdminDashboardPage from '@/pages/AdminDashboardPage';
+import CVBuilderPage from '@/pages/CVBuilderPage';
 
 function ScrollToTop() {
   const { pathname, search, hash } = useLocation();
@@ -45,14 +46,16 @@ function ScrollToTop() {
 
 function AppShell() {
   const { pathname } = useLocation();
-  const isWorkspaceRoute = pathname === '/assistant' || pathname.startsWith('/tools/');
+  const isCVBuilderRoute = pathname === '/cv-builder';
+  const isWorkspaceRoute = pathname === '/assistant' || pathname.startsWith('/tools/') || isCVBuilderRoute;
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className={`min-h-screen flex flex-col${isCVBuilderRoute ? ' cv-app-shell' : ''}`}>
       <ScrollToTop />
-      <Navbar />
+      {!isCVBuilderRoute && <Navbar />}
       <main className="flex-1 flex flex-col">
         <Routes>
+          <Route path="/cv-builder" element={<CVBuilderPage />} />
           <Route path="/" element={<LandingPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:id" element={<CourseDetailPage />} />
@@ -72,8 +75,8 @@ function AppShell() {
         </Routes>
       </main>
       {!isWorkspaceRoute && <Footer />}
-      <FloatingAiTutor />
-      <BottomNav />
+      {!isCVBuilderRoute && <FloatingAiTutor />}
+      {!isCVBuilderRoute && <BottomNav />}
       <PWAConnectivityAndUpdate />
     </div>
   );

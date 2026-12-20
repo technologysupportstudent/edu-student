@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, SlidersHorizontal, Bot, Camera } from 'lucide-react';
+import { Search, SlidersHorizontal, Bot, Camera, FileText } from 'lucide-react';
 import type { AITool } from '@/lib/supabase';
 import { supabase } from '@/lib/supabase';
 import { TOOL_CATEGORIES } from '@/data/catalog';
@@ -107,6 +107,10 @@ export default function ToolsPage() {
             <Link to="/assistant" className="btn-primary text-sm">
               <Bot className="w-4 h-4" />
               {t('nav.aiTutor')}
+            </Link>
+            <Link to="/cv-builder" className="btn-outline text-sm">
+              <FileText className="w-4 h-4" />
+              {lang === 'km' ? 'បង្កើត CV' : 'CV Builder'}
             </Link>
             <Link to="/photo-studio" className="btn-outline text-sm">
               <Camera className="w-4 h-4" />

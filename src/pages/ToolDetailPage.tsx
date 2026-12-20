@@ -1449,7 +1449,6 @@ export default function ToolDetailPage() {
           itemId={tool.id}
           itemName={tr.name}
           amount={Number(tool.price)}
-          onSuccess={() => setHasPurchased(true)}
         />
       )}
     </div>

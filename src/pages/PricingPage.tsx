@@ -157,9 +157,15 @@ export default function PricingPage() {
           </div>
           {selected && (
             <div className="text-center mt-6">
-              <Link to={session ? '/dashboard' : '/signup'} className="btn-primary">
-                {t('pricing.continueWith')} {selected}
-              </Link>
+              {selected === 'KHQR' && session && profile?.plan !== 'pro' ? (
+                <button onClick={() => setShowPayment(true)} className="btn-primary">
+                  {t('pricing.continueWith')} {selected}
+                </button>
+              ) : (
+                <Link to={session ? '/dashboard' : '/signup'} className="btn-primary">
+                  {t('pricing.continueWith')} {selected}
+                </Link>
+              )}
               <p className="text-xs text-slate-400 mt-2">
                 {t('pricing.demoNote')}
               </p>

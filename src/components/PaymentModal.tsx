@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { X, CreditCard, Lock, CheckCircle2, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertCircle, Clock3, Loader2, QrCode, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { BakongKHQR, IndividualInfo, khqrData } from 'bakong-khqr';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { useLang } from '@/context/LanguageContext';
@@ -11,7 +13,48 @@ interface PaymentModalProps {
   itemId: string | null;
   itemName: string;
   amount: number;
-  onSuccess?: () => void;
+}
+
+interface GeneratedKhqr {
+  code: string;
+  expiresAt: number;
+}
+
+const QR_VALIDITY_MS = 5 * 60 * 1000;
+
+function hasBakongConfiguration(): boolean {
+  return Boolean(
+    import.meta.env.VITE_BAKONG_ACCOUNT_ID?.trim() &&
+      import.meta.env.VITE_BAKONG_MERCHANT_NAME?.trim() &&
+      import.meta.env.VITE_BAKONG_MERCHANT_CITY?.trim()
+  );
+}
+
+function generateKhqr(amount: number, itemType: 'tool' | 'plan', itemId: string | null): GeneratedKhqr {
+  const accountId = import.meta.env.VITE_BAKONG_ACCOUNT_ID?.trim();
+  const merchantName = import.meta.env.VITE_BAKONG_MERCHANT_NAME?.trim();
+  const merchantCity = import.meta.env.VITE_BAKONG_MERCHANT_CITY?.trim();
+
+  if (!accountId || !merchantName || !merchantCity) {
+    throw new Error('BAKONG_CONFIGURATION_MISSING');
+  }
+
+  const expiresAt = Date.now() + QR_VALIDITY_MS;
+  const response = new BakongKHQR().generateIndividual(
+    new IndividualInfo(accountId, merchantName, merchantCity, {
+      currency: khqrData.currency.usd,
+      amount,
+      billNumber: `EDU-${itemType}-${itemId ?? 'pro'}-${Date.now()}`,
+      storeLabel: 'EDU',
+      expirationTimestamp: expiresAt,
+    })
+  );
+
+  if (response.status.code !== 0 || !response.data?.qr) {
+    throw new Error(response.status.message || 'KHQR_GENERATION_FAILED');
+  }
+
+  return { code: response.data.qr, expiresAt };
 }
 
 export default function PaymentModal({
@@ -21,127 +64,139 @@ export default function PaymentModal({
   itemId,
   itemName,
   amount,
-  onSuccess,
 }: PaymentModalProps) {
-  const { session, refreshProfile } = useAuth();
+  const { session } = useAuth();
   const { t, lang } = useLang();
   const isKm = lang === 'km';
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardName, setCardName] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvv, setCvv] = useState('');
-  const [processing, setProcessing] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const merchantNotConfigured = !hasBakongConfiguration();
+  const [qr, setQr] = useState<GeneratedKhqr | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    setQr(null);
+    setError(null);
+    setSubmitted(false);
+    setNow(Date.now());
+
+    try {
+      setQr(generateKhqr(amount, itemType, itemId));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setError(
+        message === 'BAKONG_CONFIGURATION_MISSING'
+          ? t('payment.configure')
+          : t('payment.qrError')
+      );
+    }
+  }, [open, amount, itemId, itemType, t]);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   if (!open) return null;
 
-  function formatCardNumber(value: string): string {
-    const digits = value.replace(/\D/g, '').slice(0, 16);
-    return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-  }
+  const secondsRemaining = qr ? Math.max(0, Math.ceil((qr.expiresAt - now) / 1000)) : 0;
+  const expired = Boolean(qr && secondsRemaining === 0);
 
-  function formatExpiry(value: string): string {
-    const digits = value.replace(/\D/g, '').slice(0, 4);
-    if (digits.length >= 3) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-    return digits;
-  }
-
-  async function handlePay(e: React.FormEvent) {
-    e.preventDefault();
+  function regenerateQr() {
     setError(null);
-
-    if (cardNumber.replace(/\s/g, '').length < 16) {
-      setError(isKm ? 'សូមបញ្ចូលលេខកាតឱ្យបានត្រឹមត្រូវ (១៦ ខ្ទង់)' : 'Please enter a valid card number');
-      return;
+    try {
+      setQr(generateKhqr(amount, itemType, itemId));
+      setNow(Date.now());
+    } catch {
+      setError(t('payment.qrError'));
     }
-    if (!cardName.trim()) {
-      setError(isKm ? 'សូមបញ្ចូលឈ្មោះម្ចាស់កាត' : 'Please enter the cardholder name');
-      return;
-    }
-    if (expiry.length < 5) {
-      setError(isKm ? 'សូមបញ្ចូលថ្ងៃផុតកំណត់ឱ្យបានត្រឹមត្រូវ' : 'Please enter a valid expiry date');
-      return;
-    }
-    if (cvv.length < 3) {
-      setError(isKm ? 'សូមបញ្ចូលលេខកូដ CVV ឱ្យបានត្រឹមត្រូវ' : 'Please enter a valid CVV');
-      return;
-    }
-    if (!session?.user) {
-      setError(isKm ? 'សូមចូលគណនីជាមុនសិន' : 'Please sign in first');
-      return;
-    }
-
-    setProcessing(true);
-
-    // Record the purchase in the database
-    const { error: insertError } = await supabase.from('purchases').insert({
-      user_id: session.user.id,
-      item_type: itemType,
-      item_id: itemType === 'tool' ? itemId : null,
-      amount,
-      currency: 'USD',
-      payment_method: 'Visa',
-      status: 'completed',
-      card_last4: cardNumber.replace(/\s/g, '').slice(-4),
-    });
-
-    setProcessing(false);
-
-    if (insertError) {
-      setError(isKm ? 'ការទូទាត់បរាជ័យ។ សូមព្យាយាមម្តងទៀត។' : 'Payment failed. Please try again.');
-      return;
-    }
-
-    // If purchasing Pro plan, upgrade the user's profile
-    if (itemType === 'plan') {
-      await supabase
-        .from('profiles')
-        .update({ plan: 'pro' })
-        .eq('id', session.user.id);
-      await refreshProfile();
-    }
-
-    setSuccess(true);
-    setTimeout(() => {
-      setSuccess(false);
-      setCardNumber('');
-      setCardName('');
-      setExpiry('');
-      setCvv('');
-      onSuccess?.();
-      onClose();
-    }, 2000);
   }
+
+  async function submitPaymentForVerification() {
+    setError(null);
+    if (!session?.user) {
+      setError(t('payment.signIn'));
+      return;
+    }
+    if (!qr || expired) {
+      setError(t('payment.expired'));
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { error: insertError } = await supabase.from('purchases').insert({
+        user_id: session.user.id,
+        item_type: itemType,
+        item_id: itemType === 'tool' ? itemId : null,
+        amount,
+        currency: 'USD',
+        payment_method: 'KHQR',
+        status: 'pending',
+      });
+
+      if (insertError) {
+        setError(t('payment.submitError'));
+        return;
+      }
+
+      setSubmitted(true);
+    } catch {
+      setError(t('payment.submitError'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const formattedRemaining = `${String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:${String(
+    secondsRemaining % 60
+  ).padStart(2, '0')}`;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in">
-      <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative glass-strong rounded-2xl shadow-glass w-full max-w-md p-6 animate-fade-in-up">
+      <div
+        className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+        onClick={() => !submitting && onClose()}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-title"
+        className="relative glass-strong rounded-2xl shadow-glass w-full max-w-md max-h-[90vh] overflow-y-auto p-6 animate-fade-in-up"
+      >
         <button
           onClick={onClose}
+          disabled={submitting}
           className="absolute top-4 right-4 btn-ghost !p-1.5"
           aria-label={isKm ? 'បិទ' : 'Close'}
         >
           <X className="w-5 h-5" />
         </button>
 
-        {success ? (
+        {submitted ? (
           <div className="text-center py-8">
-            <div className="grid place-items-center w-16 h-16 rounded-full bg-accent-100 dark:bg-accent-900/40 text-accent-600 dark:text-accent-400 mx-auto mb-4 animate-fade-in-up">
-              <CheckCircle2 className="w-8 h-8" />
+            <div className="grid place-items-center w-16 h-16 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 mx-auto mb-4">
+              <Clock3 className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-bold">{t('payment.success')}</h3>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{itemName}</p>
+            <h3 id="payment-title" className="text-xl font-bold">{t('payment.pendingTitle')}</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">{t('payment.pendingDescription')}</p>
+            <p className="text-sm font-medium mt-4">{itemName} · ${amount.toFixed(2)}</p>
+            <button type="button" onClick={onClose} className="btn-primary w-full mt-6">
+              {isKm ? 'បិទ' : 'Close'}
+            </button>
           </div>
         ) : (
           <>
             <div className="flex items-center gap-3 mb-1">
               <div className="grid place-items-center w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent-500 text-white">
-                <CreditCard className="w-5 h-5" />
+                <QrCode className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold">{t('payment.title')}</h3>
+                <h3 id="payment-title" className="text-lg font-bold">{t('payment.title')}</h3>
                 <p className="text-sm text-slate-500 dark:text-slate-400">{itemName}</p>
               </div>
             </div>
@@ -153,79 +208,74 @@ export default function PaymentModal({
               </span>
             </div>
 
-            <form onSubmit={handlePay} className="space-y-4">
-              <div>
-                <label className="text-sm font-medium block mb-1.5">{t('payment.cardNumber')}</label>
-                <div className="relative">
-                  <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                    placeholder={t('payment.cardNumberPlaceholder')}
-                    className="input !pl-10 font-mono"
-                    inputMode="numeric"
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white p-5 text-center">
+              {qr && !expired ? (
+                <>
+                  <QRCodeSVG
+                    value={qr.code}
+                    size={224}
+                    level="M"
+                    marginSize={4}
+                    className="mx-auto max-w-full h-auto"
+                    aria-label={t('payment.qrLabel')}
                   />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-sm font-medium block mb-1.5">{t('payment.cardName')}</label>
-                <input
-                  value={cardName}
-                  onChange={(e) => setCardName(e.target.value)}
-                  placeholder={t('payment.cardNamePlaceholder')}
-                  className="input uppercase"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-sm font-medium block mb-1.5">{t('payment.expiry')}</label>
-                  <input
-                    value={expiry}
-                    onChange={(e) => setExpiry(formatExpiry(e.target.value))}
-                    placeholder={t('payment.expiryPlaceholder')}
-                    className="input font-mono"
-                    inputMode="numeric"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium block mb-1.5">{t('payment.cvv')}</label>
-                  <input
-                    value={cvv}
-                    onChange={(e) => setCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    placeholder={t('payment.cvvPlaceholder')}
-                    className="input font-mono"
-                    inputMode="numeric"
-                  />
-                </div>
-              </div>
-
-              {error && (
-                <div className="text-sm text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 rounded-lg p-3">
-                  {error}
+                  <div className="inline-flex items-center gap-1.5 mt-4 text-sm font-medium text-slate-600 dark:text-slate-300">
+                    <Clock3 className="w-4 h-4" />
+                    {t('payment.expiresIn')} {formattedRemaining}
+                  </div>
+                </>
+              ) : (
+                <div className="py-7">
+                  <QrCode className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+                  {expired ? (
+                    <p className="text-sm text-rose-600 dark:text-rose-400 mt-3">{t('payment.expired')}</p>
+                  ) : (
+                    <div className="flex items-start gap-2 text-left text-sm text-amber-700 dark:text-amber-300 mt-3">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{error || t('payment.qrError')}</span>
+                    </div>
+                  )}
                 </div>
               )}
+            </div>
 
-              <button type="submit" disabled={processing} className="btn-primary w-full">
-                {processing ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400 text-center mt-4">
+              {t('payment.instructions')}
+            </p>
+
+            {error && qr && !expired && (
+              <div className="text-sm text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 rounded-lg p-3 mt-4">
+                {error}
+              </div>
+            )}
+
+            {expired || (!qr && !merchantNotConfigured) ? (
+              <button type="button" onClick={regenerateQr} className="btn-outline w-full mt-4">
+                <RefreshCw className="w-4 h-4" />
+                {t('payment.generate')}
+              </button>
+            ) : qr ? (
+              <button
+                type="button"
+                onClick={submitPaymentForVerification}
+                disabled={submitting}
+                className="btn-primary w-full mt-4"
+              >
+                {submitting ? (
                   <span className="flex items-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     {t('payment.processing')}
                   </span>
                 ) : (
-                  <>
-                    <Lock className="w-4 h-4" />
-                    {t('payment.payNow')} ${amount.toFixed(2)}
-                  </>
+                  <>{t('payment.markPaid')}</>
                 )}
               </button>
+            ) : null}
 
-              <p className="text-xs text-slate-400 text-center flex items-center justify-center gap-1">
-                <Lock className="w-3 h-3" />
-                {t('payment.secure')}
-              </p>
-            </form>
+            <p className="text-xs text-slate-400 text-center flex items-center justify-center gap-1 mt-4">
+              <ShieldCheck className="w-3 h-3" />
+              {t('payment.secure')}
+            </p>
           </>
         )}
       </div>
