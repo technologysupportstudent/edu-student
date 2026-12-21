@@ -16,6 +16,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  Type,
   UserRound,
   X,
 } from 'lucide-react';
@@ -67,6 +68,18 @@ type CVData = {
 };
 
 type Template = 'modern' | 'minimal' | 'classic' | 'creative' | 'executive' | 'sidebar';
+type CvFont = 'template' | 'inter' | 'arial' | 'georgia' | 'verdana';
+
+const fontOptions: { id: Exclude<CvFont, 'template'>; css: string }[] = [
+  { id: 'inter', css: "'Inter', 'Kantumruy Pro', sans-serif" },
+  { id: 'arial', css: "Arial, 'Kantumruy Pro', sans-serif" },
+  { id: 'georgia', css: "Georgia, 'Kantumruy Pro', serif" },
+  { id: 'verdana', css: "Verdana, 'Kantumruy Pro', sans-serif" },
+];
+
+function isCvFont(value: string): value is CvFont {
+  return value === 'template' || fontOptions.some((option) => option.id === value);
+}
 
 const initialData: CVData = {
   name: 'Sophea Chan',
@@ -186,6 +199,10 @@ const copy = {
     projectLink: 'Project link',
     projectDescription: 'A short description',
     template: 'Choose your style',
+    typography: 'Font & size',
+    font: 'Font family',
+    fontTemplate: 'Template default',
+    fontSize: 'Text size',
     templates: {
       modern: 'Modern',
       minimal: 'Minimal',
@@ -268,6 +285,10 @@ const copy = {
     projectLink: 'តំណគម្រោង',
     projectDescription: 'ការពិពណ៌នាខ្លី',
     template: 'ជ្រើសរើសរចនាប័ទ្ម',
+    typography: 'ពុម្ពអក្សរ និងទំហំ',
+    font: 'ពុម្ពអក្សរ',
+    fontTemplate: 'តាមរចនាប័ទ្មដើម',
+    fontSize: 'ទំហំអក្សរ',
     templates: {
       modern: 'ទំនើប',
       minimal: 'សាមញ្ញ',
@@ -392,6 +413,9 @@ export default function CVBuilderPage() {
   const [photoError, setPhotoError] = useState<'type' | 'size' | 'read' | null>(null);
   const [template, setTemplate] = useState<Template>('modern');
   const [accent, setAccent] = useState(palette[0].value);
+  const [font, setFont] = useState<CvFont>('template');
+  const [fontSize, setFontSize] = useState(11);
+  const [showTypography, setShowTypography] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [downloading, setDownloading] = useState(false);
   const previewAreaRef = useRef<HTMLDivElement>(null);
@@ -521,6 +545,11 @@ export default function CVBuilderPage() {
 
   const previewName = data.name.trim() || (isKm ? 'ឈ្មោះរបស់អ្នក' : 'Your name');
   const previewTitle = data.title.trim() || (isKm ? 'មុខតំណែងវិជ្ជាជីវៈ' : 'Your professional title');
+  const selectedFont = fontOptions.find((option) => option.id === font);
+  const paperStyle = {
+    '--cv-font-scale': fontSize / 11,
+    ...(selectedFont ? { '--cv-font-family': selectedFont.css } : {}),
+  } as React.CSSProperties;
 
   return (
     <div className="cv-builder" style={{ '--cv-accent': accent } as React.CSSProperties}>
@@ -832,6 +861,58 @@ export default function CVBuilderPage() {
                   <span style={{ backgroundColor: accent }} />
                 </label>
               </div>
+              <span className="cv-toolbar-divider" />
+              <div className="cv-typography-control">
+                <button
+                  type="button"
+                  className="cv-typography-toggle"
+                  aria-expanded={showTypography}
+                  aria-controls="cv-typography-panel"
+                  onClick={() => setShowTypography((current) => !current)}
+                >
+                  <Type size={15} />
+                  <span>{t.typography}</span>
+                </button>
+                {showTypography && (
+                  <div className="cv-typography-panel" id="cv-typography-panel">
+                    <label className="cv-typography-field">
+                      <span>{t.font}</span>
+                      <select
+                        value={font}
+                        onChange={(event) => {
+                          if (isCvFont(event.target.value)) setFont(event.target.value);
+                        }}
+                      >
+                        <option value="template">{t.fontTemplate}</option>
+                        {fontOptions.map((option) => (
+                          <option value={option.id} key={option.id}>
+                            {option.id[0].toUpperCase() + option.id.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="cv-typography-field">
+                      <span className="cv-font-size-label">
+                        {t.fontSize}
+                        <output>{fontSize} px</output>
+                      </span>
+                      <input
+                        type="range"
+                        min="9"
+                        max="13"
+                        step="1"
+                        value={fontSize}
+                        onChange={(event) => setFontSize(Number(event.target.value))}
+                        aria-label={t.fontSize}
+                      />
+                      <span className="cv-font-size-range" aria-hidden="true">
+                        <span>9 px</span>
+                        <span>13 px</span>
+                      </span>
+                    </label>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -841,7 +922,11 @@ export default function CVBuilderPage() {
                 className="cv-paper-wrap"
                 style={{ transform: `scale(${zoom})` }}
               >
-                <article className={`cv-paper cv-template-${template}`} lang={isKm ? 'km' : 'en'}>
+                <article
+                  className={`cv-paper cv-template-${template}`}
+                  lang={isKm ? 'km' : 'en'}
+                  style={paperStyle}
+                >
                   {template === 'sidebar' ? (
                     <header className={`resume-header resume-header-sidebar${photoUrl ? ' has-photo' : ''}`}>
                       {photoUrl && (
